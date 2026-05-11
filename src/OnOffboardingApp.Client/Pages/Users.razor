@@ -1,0 +1,85 @@
+@page "/users"
+@attribute [Authorize(Roles = "Manager,Admin")]
+@inject OnboardingApiClient Api
+
+<PageTitle>@(_managerPortalOnly ? "Employees" : "Users")</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">@(_managerPortalOnly ? "Employees" : "Users")</MudText>
+    <MudLink Href="/" Typo="Typo.body2">← Dashboard</MudLink>
+</MudStack>
+
+@if (_errorMessage != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_errorMessage</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (_users != null)
+{
+    <MudTable Items="_users" Hover="true" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Email</MudTh>
+            <MudTh>Roles (Entra)</MudTh>
+            <MudTh>Department</MudTh>
+            <MudTh>Active</MudTh>
+            <AuthorizeView Roles="Admin">
+                <MudTh></MudTh>
+            </AuthorizeView>
+        </HeaderContent>
+        <RowTemplate Context="u">
+            <MudTd DataLabel="Name">@u.FirstName @u.LastName</MudTd>
+            <MudTd DataLabel="Email">@u.Email</MudTd>
+            <MudTd DataLabel="Roles (Entra)">@u.Role</MudTd>
+            <MudTd DataLabel="Department">@(u.Department ?? "—")</MudTd>
+            <MudTd DataLabel="Active">@(u.IsActive ? "Yes" : "No")</MudTd>
+            <AuthorizeView Roles="Admin">
+                <MudTd DataLabel="Actions">
+                    <MudLink Href="@($"/users/{u.Id}/edit")" Typo="Typo.body2">Edit</MudLink>
+                </MudTd>
+            </AuthorizeView>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>@(_managerPortalOnly ? "No employees in your department yet." : "No users yet.")</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+
+@code {
+    private List<UserResponse>? _users;
+    private bool _managerPortalOnly;
+    private bool _loading = true;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var me = await Api.GetCurrentUserAsync();
+            _managerPortalOnly = me != null && LooksLikeManagerPortalOnly(me);
+
+            var list = await Api.GetUsersAsync();
+            _users = list ?? new List<UserResponse>();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Could not load users. Is the API running? (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static bool LooksLikeManagerPortalOnly(UserResponse user)
+    {
+        var parts = user.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var isManager = parts.Any(p => p.Equals("Manager", StringComparison.OrdinalIgnoreCase));
+        var isAdmin = parts.Any(p => p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+        return isManager && !isAdmin;
+    }
+}

@@ -1,0 +1,77 @@
+@page "/resources/service/{Id:int}"
+@attribute [Authorize(Roles = "Employee,Manager,Admin")]
+@inject OnboardingApiClient Api
+
+<PageTitle>@(_resource?.Name ?? "Service")</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">@(_resource?.Name ?? "Service")</MudText>
+    <MudLink Href="/resources" Typo="Typo.body2">← @(_employeeMode ? "My services" : "Resources")</MudLink>
+</MudStack>
+
+@if (_errorMessage != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_errorMessage</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (_resource != null)
+{
+    <MudPaper Class="pa-4" Elevation="1">
+        <MudText Typo="Typo.h6" Class="mb-2">Welcome to service @_resource.Name</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            This simulates opening the real service.
+        </MudText>
+    </MudPaper>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private ResourceResponse? _resource;
+    private bool _employeeMode;
+    private bool _loading = true;
+    private string? _errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _resource = null;
+        _errorMessage = null;
+
+        try
+        {
+            var me = await Api.GetCurrentUserAsync();
+            _employeeMode = me != null && LooksLikeEmployeeOnly(me);
+            if (_employeeMode)
+                _resource = await Api.GetMyResourceByIdAsync(Id);
+            else
+                _resource = await Api.GetResourcesAsync() is { } list ? list.FirstOrDefault(r => r.Id == Id) : null;
+
+            if (_resource == null)
+                _errorMessage = "Resource not found, or you do not have access to it.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Could not load service. (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static bool LooksLikeEmployeeOnly(UserResponse user)
+    {
+        var parts = user.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var isEmployee = parts.Any(p => p.Equals("Employee", StringComparison.OrdinalIgnoreCase));
+        var isManagerOrAdmin = parts.Any(p =>
+            p.Equals("Manager", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+        return isEmployee && !isManagerOrAdmin;
+    }
+}

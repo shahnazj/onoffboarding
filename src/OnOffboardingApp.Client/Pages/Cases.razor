@@ -1,0 +1,169 @@
+@page "/cases"
+@attribute [Authorize(Roles = "Employee,Manager,Admin")]
+@inject OnboardingApiClient Api
+@inject IDialogService DialogService
+
+<PageTitle>Cases</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">@(_employeeOnly ? "My cases" : "Cases")</MudText>
+    <MudStack Row="true" Spacing="2">
+        <AuthorizeView Roles="Manager,Admin">
+            <MudLink Href="/cases/new" Typo="Typo.body2">+ New case</MudLink>
+        </AuthorizeView>
+        <MudLink Href="/" Typo="Typo.body2">← @(_employeeOnly ? "Home" : "Dashboard")</MudLink>
+    </MudStack>
+</MudStack>
+
+@if (_errorMessage != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_errorMessage</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (_cases != null)
+{
+    <MudTable Items="_cases" Hover="true" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            @if (!_employeeOnly)
+            {
+                <MudTh>Employee</MudTh>
+            }
+            <MudTh>Type</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Department</MudTh>
+            <MudTh>Resources</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            @if (!_employeeOnly)
+            {
+                <MudTd DataLabel="Employee">@context.EmployeeFirstName @context.EmployeeLastName</MudTd>
+            }
+            <MudTd DataLabel="Type">@context.CaseType</MudTd>
+            <MudTd DataLabel="Status">@context.Status</MudTd>
+            <MudTd DataLabel="Department">@context.Department</MudTd>
+            <MudTd DataLabel="Resources">@context.CompletedResourcesCount / @context.TotalResourcesCount</MudTd>
+            <MudTd DataLabel="View">
+                <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                    <MudLink Href="@($"/cases/{context.Id}")">View</MudLink>
+                    @if (CanDeleteCase(context))
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small"
+                                   OnClick="@(() => ConfirmDeleteCaseFromListAsync(context.Id))" Disabled="_deletingCaseId == context.Id">
+                            @if (_deletingCaseId == context.Id)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                            }
+                            else
+                            {
+                                <text>Delete</text>
+                            }
+                        </MudButton>
+                    }
+                </MudStack>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>No cases yet.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+
+@code {
+    private List<CaseResponse>? _cases;
+    private UserResponse? _me;
+    private bool _employeeOnly;
+    private bool _loading = true;
+    private int _deletingCaseId;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _me = await Api.GetCurrentUserAsync();
+            _employeeOnly = _me != null && LooksLikeEmployeeOnly(_me);
+            var list = await Api.GetCasesAsync();
+            _cases = list ?? new List<CaseResponse>();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Could not load cases. Is the API running? (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private bool CanDeleteCase(CaseResponse c)
+    {
+        if (_me == null || !LooksLikeManagerOrAdmin(_me))
+            return false;
+        if (LooksLikeAdmin(_me) && !LooksLikeManager(_me))
+            return c.AssignedCaseAdminId == _me.Id;
+        if (LooksLikeAdmin(_me))
+            return true;
+        return c.CreatedByManagerId == _me.Id;
+    }
+
+    private static bool LooksLikeAdmin(UserResponse u)
+    {
+        var parts = u.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Any(p => p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LooksLikeManagerOrAdmin(UserResponse u)
+    {
+        var parts = u.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Any(p => p.Equals("Admin", StringComparison.OrdinalIgnoreCase) || p.Equals("Manager", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LooksLikeManager(UserResponse u)
+    {
+        var parts = u.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Any(p => p.Equals("Manager", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LooksLikeEmployeeOnly(UserResponse u)
+    {
+        var parts = u.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var isEmployee = parts.Any(p => p.Equals("Employee", StringComparison.OrdinalIgnoreCase));
+        var isManagerOrAdmin = parts.Any(p =>
+            p.Equals("Manager", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+        return isEmployee && !isManagerOrAdmin;
+    }
+
+    private async Task ConfirmDeleteCaseFromListAsync(int caseId)
+    {
+        var confirmed = await DialogService.ShowMessageBox(
+            "Delete this case?",
+            "This permanently removes the case and its checklist. You cannot undo this.",
+            yesText: "Delete",
+            cancelText: "Cancel");
+        if (confirmed != true)
+            return;
+
+        _errorMessage = null;
+        _deletingCaseId = caseId;
+        try
+        {
+            var (ok, err) = await Api.DeleteCaseAsync(caseId);
+            if (ok)
+            {
+                _cases = _cases?.Where(c => c.Id != caseId).ToList();
+            }
+            else
+                _errorMessage = err ?? "Could not delete case.";
+        }
+        finally
+        {
+            _deletingCaseId = 0;
+        }
+    }
+}

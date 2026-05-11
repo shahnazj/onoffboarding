@@ -1,0 +1,433 @@
+@page "/cases/new"
+@attribute [Authorize(Roles = "Manager,Admin")]
+@inject OnboardingApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>New case</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">New case</MudText>
+    <MudLink Href="/cases" Typo="Typo.body2">← Cancel</MudLink>
+</MudStack>
+
+<MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
+    <strong>Onboarding:</strong> new hire — enter employee details and choose systems to provision.
+    <strong>Offboarding:</strong> departing employee — pick the user, end date, and which accesses to revoke (defaults to their current active grants).
+</MudText>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_managerDeptMissing)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4">
+        Your profile has no department. An administrator must set your department (and employees' departments) before you can choose employees from your team.
+    </MudAlert>
+}
+else if (!_isAdmin && !_loading && _employeeUsers.Count == 0)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4">
+        No active employees found in your department. Confirm department values on users in User administration, or use manual onboarding fields if this is a new hire not yet in the directory.
+    </MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <EditForm Model="_model" OnValidSubmit="SaveAsync">
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudSelect T="CaseType" Value="_model.CaseType" ValueChanged="OnCaseTypeChanged" Label="Case type" Variant="Variant.Outlined" Required="true">
+                    <MudSelectItem Value="@CaseType.Onboarding">Onboarding</MudSelectItem>
+                    <MudSelectItem Value="@CaseType.Offboarding">Offboarding</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudSelect T="Company" @bind-Value="_model.EmployeeCompany" Label="Company" Variant="Variant.Outlined" Required="true">
+                    <MudSelectItem Value="@Company.Financia">Financia</MudSelectItem>
+                    <MudSelectItem Value="@Company.Agerapay">Agerapay</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudSelect T="int" Value="_assignedCaseAdminId" ValueChanged="OnCaseAdminChanged" Label="Case admin" Variant="Variant.Outlined"
+                           Required="@(!_isAdmin)" Disabled="_caseAdminOptions.Count == 0"
+                           HelperText="@(_isAdmin ? "Optional — leave unset to assign yourself." : "Required — who will process this case.")">
+                    <MudSelectItem Value="0">@(_isAdmin ? "— Default (you) —" : "— Select —")</MudSelectItem>
+                    @foreach (var a in _caseAdminOptions)
+                    {
+                        <MudSelectItem Value="@a.Id">@a.FirstName @a.LastName — @a.Email</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            @if (_model.CaseType == CaseType.Offboarding)
+            {
+                <MudItem xs="12" md="6">
+                    <MudSelect T="int" Value="_offboardingEmployeeId" ValueChanged="OnOffboardingEmployeeChangedAsync" Label="Employee (offboarding)" Variant="Variant.Outlined" Required="true" Disabled="_employeeUsers.Count == 0">
+                        <MudSelectItem Value="0">— Select —</MudSelectItem>
+                        @foreach (var u in _employeeUsers)
+                        {
+                            <MudSelectItem Value="@u.Id">@u.FirstName @u.LastName — @u.Email</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <label class="form-label">Employment end date</label>
+                    <InputDate TValue="DateTime?" @bind-Value="_model.EmploymentEndDate" class="form-control" />
+                </MudItem>
+            }
+
+            @if (_model.CaseType == CaseType.Onboarding)
+            {
+                <MudItem xs="12" md="6">
+                    <MudSelect T="int" Value="_onboardingEmployeeId" ValueChanged="OnOnboardingEmployeeChangedAsync" Label="Employee (optional)" Variant="Variant.Outlined" Disabled="_employeeUsers.Count == 0"
+                               HelperText="Link an existing user from your department, or leave as manual entry for a new hire.">
+                        <MudSelectItem Value="0">— Manual entry (new hire) —</MudSelectItem>
+                        @foreach (var u in _employeeUsers)
+                        {
+                            <MudSelectItem Value="@u.Id">@u.FirstName @u.LastName — @u.Email</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            }
+
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.Department" Label="Department" Variant="Variant.Outlined" Required="true" ReadOnly="@(!_isAdmin)"
+                              HelperText="@(_isAdmin ? string.Empty : "Taken from your profile; updates when you select an employee.")" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <label class="form-label">Case start date (when work should begin)</label>
+                <InputDate TValue="DateTime" @bind-Value="_model.StartDate" class="form-control" />
+            </MudItem>
+
+            @if (_model.CaseType == CaseType.Onboarding)
+            {
+                var linked = _model.EmployeeId.HasValue && _model.EmployeeId.Value > 0;
+                var linkedDetailsReadOnly = linked && !_isAdmin;
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_model.EmployeeFirstName" Label="Employee first name" Variant="Variant.Outlined" Required="true" ReadOnly="@linkedDetailsReadOnly" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_model.EmployeeLastName" Label="Employee last name" Variant="Variant.Outlined" Required="true" ReadOnly="@linkedDetailsReadOnly" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_model.EmployeePersonalIdNumber" Label="Personal ID number" Variant="Variant.Outlined" Required="@(!linked)" ReadOnly="@linkedDetailsReadOnly" HelperText="@(linked ? "From employee profile when filled by an admin." : string.Empty)" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_model.EmployeeEmail" Label="Employee email" Variant="Variant.Outlined" Required="true" InputType="InputType.Email" ReadOnly="@linkedDetailsReadOnly" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_model.EmployeeMobileNumber" Label="Mobile (optional)" Variant="Variant.Outlined" ReadOnly="@linkedDetailsReadOnly" HelperText="@(linked ? "From employee profile (admins edit under Users)." : null)" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_model.EmployeeJobTitle" Label="Job title" Variant="Variant.Outlined" Required="true" ReadOnly="@linkedDetailsReadOnly" HelperText="@(linked ? "From employee profile (admins edit under Users)." : null)" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <label class="form-label">Employment start (optional)</label>
+                    <InputDate TValue="DateTime?" @bind-Value="_model.EmploymentStartDate" class="form-control" />
+                </MudItem>
+            }
+
+            <MudItem xs="12">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">Resources</MudText>
+                <MudText Typo="Typo.caption" Class="mb-2 mud-text-secondary">
+                    @(_model.CaseType == CaseType.Onboarding
+                        ? "Select at least one system to provision."
+                        : "Defaults to active grants for the employee; adjust as needed. Leave empty to revoke all active grants server-side.")
+                </MudText>
+                @if (_catalog.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Warning">No resources in catalog.</MudAlert>
+                }
+                else
+                {
+                    <MudPaper Class="pa-3" Style="max-height: 280px; overflow-y: auto;" Elevation="0" Outlined="true">
+                        <MudGrid Spacing="1">
+                            @foreach (var r in _catalog)
+                            {
+                                <MudItem xs="12" sm="6" md="4">
+                                    <MudCheckBox T="bool"
+                                                 Value="@_selectedResourceIds.Contains(r.Id)"
+                                                 ValueChanged="@(v => ToggleResource(r.Id, v))"
+                                                 Label="@r.Name"
+                                                 Color="Color.Primary"
+                                                 Dense="true" />
+                                </MudItem>
+                            }
+                        </MudGrid>
+                    </MudPaper>
+                    <MudText Typo="Typo.caption" Class="mt-1">@_selectedResourceIds.Count selected</MudText>
+                }
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_model.AdminNotes" Label="Notes (optional)" Variant="Variant.Outlined" Lines="3" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving || _catalog.Count == 0">
+                    @if (_saving)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                    }
+                    Create case
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </EditForm>
+}
+
+@code {
+    private readonly CreateCaseRequest _model = new()
+    {
+        CaseType = CaseType.Onboarding,
+        EmployeeCompany = Company.Financia,
+        StartDate = DateTime.Today,
+        Department = "",
+        EmployeeFirstName = "",
+        EmployeeLastName = "",
+        EmployeePersonalIdNumber = "",
+        EmployeeEmail = "",
+        EmployeeJobTitle = ""
+    };
+
+    private List<ResourceResponse> _catalog = new();
+    private List<UserResponse> _employeeUsers = new();
+    private List<UserResponse> _caseAdminOptions = new();
+    private int _assignedCaseAdminId;
+    private readonly HashSet<int> _selectedResourceIds = new();
+
+    private UserResponse? _me;
+    private bool _isAdmin;
+    private bool _managerDeptMissing;
+    private int _offboardingEmployeeId;
+    private int _onboardingEmployeeId;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _me = await Api.GetCurrentUserAsync();
+            _isAdmin = LooksLikeAdmin(_me);
+
+            var options = await Api.GetCaseEmployeeOptionsAsync() ?? new List<UserResponse>();
+            _employeeUsers = options;
+
+            _caseAdminOptions = await Api.GetCaseAdminOptionsAsync() ?? new List<UserResponse>();
+            _assignedCaseAdminId = 0;
+
+            if (!_isAdmin)
+            {
+                if (string.IsNullOrWhiteSpace(_me?.Department))
+                    _managerDeptMissing = true;
+                else if (string.IsNullOrWhiteSpace(_model.Department))
+                    _model.Department = _me.Department!;
+            }
+
+            var resources = await Api.GetResourcesAsync();
+            _catalog = resources?.Where(r => r.IsActive).OrderBy(r => r.Category).ThenBy(r => r.Name).ToList() ?? new List<ResourceResponse>();
+        }
+        catch (Exception ex)
+        {
+            _error = "Could not load data. Is the API running? (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static bool LooksLikeAdmin(UserResponse? u)
+    {
+        if (u == null)
+            return false;
+        var parts = u.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Any(p => p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void OnCaseAdminChanged(int userId)
+    {
+        _assignedCaseAdminId = userId;
+        _model.AssignedCaseAdminId = userId > 0 ? userId : null;
+    }
+
+    private void OnCaseTypeChanged(CaseType value)
+    {
+        _model.CaseType = value;
+        _error = null;
+        if (value == CaseType.Onboarding)
+        {
+            _model.EmployeeId = null;
+            _offboardingEmployeeId = 0;
+            _onboardingEmployeeId = 0;
+        }
+        else
+        {
+            _model.EmployeeId = null;
+            _offboardingEmployeeId = 0;
+            _onboardingEmployeeId = 0;
+            _model.EmployeeFirstName = "";
+            _model.EmployeeLastName = "";
+            _model.EmployeePersonalIdNumber = "";
+            _model.EmployeeEmail = "";
+            _model.EmployeeMobileNumber = null;
+            _model.EmployeeJobTitle = "";
+            _model.EmploymentStartDate = null;
+        }
+    }
+
+    private async Task OnOnboardingEmployeeChangedAsync(int userId)
+    {
+        _onboardingEmployeeId = userId;
+        _error = null;
+
+        if (userId <= 0)
+        {
+            _model.EmployeeId = null;
+            _model.EmployeeFirstName = "";
+            _model.EmployeeLastName = "";
+            _model.EmployeeEmail = "";
+            _model.EmployeePersonalIdNumber = "";
+            _model.EmployeeJobTitle = "";
+            _model.EmployeeMobileNumber = null;
+            if (!_isAdmin && !string.IsNullOrWhiteSpace(_me?.Department))
+                _model.Department = _me.Department!;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _model.EmployeeId = userId;
+
+        var u = _employeeUsers.FirstOrDefault(x => x.Id == userId);
+        if (u != null)
+        {
+            _model.EmployeeFirstName = u.FirstName;
+            _model.EmployeeLastName = u.LastName;
+            _model.EmployeeEmail = u.Email;
+            _model.EmployeeJobTitle = string.IsNullOrWhiteSpace(u.JobTitle) ? "" : u.JobTitle!;
+            _model.EmployeeMobileNumber = string.IsNullOrWhiteSpace(u.MobilePhone) ? null : u.MobilePhone;
+            _model.EmployeePersonalIdNumber = string.IsNullOrWhiteSpace(u.PersonalIdNumber) ? "" : u.PersonalIdNumber!;
+            if (!string.IsNullOrWhiteSpace(u.Department))
+                _model.Department = u.Department!;
+            else if (!_isAdmin && !string.IsNullOrWhiteSpace(_me?.Department))
+                _model.Department = _me.Department!;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnOffboardingEmployeeChangedAsync(int userId)
+    {
+        _offboardingEmployeeId = userId;
+        _error = null;
+        _selectedResourceIds.Clear();
+
+        if (userId <= 0)
+        {
+            _model.EmployeeId = null;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _model.EmployeeId = userId;
+
+        try
+        {
+            var ids = await Api.GetActiveResourceIdsForUserAsync(userId);
+            if (ids != null)
+            {
+                foreach (var id in ids)
+                    _selectedResourceIds.Add(id);
+            }
+        }
+        catch
+        {
+            // Manager can still pick resources manually
+        }
+
+        var u = _employeeUsers.FirstOrDefault(x => x.Id == userId);
+        if (u != null)
+        {
+            _model.EmployeeFirstName = u.FirstName;
+            _model.EmployeeLastName = u.LastName;
+            _model.EmployeeEmail = u.Email;
+            _model.EmployeeJobTitle = string.IsNullOrWhiteSpace(u.JobTitle) ? "" : u.JobTitle!;
+            _model.EmployeeMobileNumber = string.IsNullOrWhiteSpace(u.MobilePhone) ? null : u.MobilePhone;
+            _model.EmployeePersonalIdNumber = string.IsNullOrWhiteSpace(u.PersonalIdNumber) ? "" : u.PersonalIdNumber!;
+            if (!string.IsNullOrWhiteSpace(u.Department))
+                _model.Department = u.Department!;
+            else if (!_isAdmin && !string.IsNullOrWhiteSpace(_me?.Department))
+                _model.Department = _me.Department!;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleResource(int resourceId, bool selected)
+    {
+        if (selected)
+            _selectedResourceIds.Add(resourceId);
+        else
+            _selectedResourceIds.Remove(resourceId);
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+
+        if (_model.CaseType == CaseType.Onboarding && _selectedResourceIds.Count < 1)
+        {
+            _error = "Select at least one resource for onboarding.";
+            return;
+        }
+
+        if (_model.CaseType == CaseType.Offboarding)
+        {
+            if (!_model.EmployeeId.HasValue || _model.EmployeeId.Value <= 0)
+            {
+                _error = "Select an employee for offboarding.";
+                return;
+            }
+
+            if (!_model.EmploymentEndDate.HasValue)
+            {
+                _error = "Employment end date is required for offboarding.";
+                return;
+            }
+        }
+
+        if (!_isAdmin && (_assignedCaseAdminId <= 0 || !_caseAdminOptions.Any(a => a.Id == _assignedCaseAdminId)))
+        {
+            _error = "Select a case admin.";
+            return;
+        }
+
+        _model.AssignedCaseAdminId = _assignedCaseAdminId > 0 ? _assignedCaseAdminId : null;
+        _model.ResourceIds = _selectedResourceIds.ToList();
+
+        _saving = true;
+        try
+        {
+            var created = await Api.CreateCaseAsync(_model);
+            if (created != null)
+                Nav.NavigateTo($"/cases/{created.Id}");
+            else
+                _error = "Create failed.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

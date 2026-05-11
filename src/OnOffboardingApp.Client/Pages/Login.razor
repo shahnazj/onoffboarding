@@ -1,0 +1,21 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject NavigationManager Nav
+
+<PageTitle>Login</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Sign in with Microsoft</MudText>
+
+<MudText Class="mb-4">
+    Use the Microsoft Entra ID (Azure AD) sign-in flow. If you are not redirected automatically,
+    <MudLink Href="authentication/login">open the login page</MudLink>.
+</MudText>
+
+<MudLink Href="/">← Back to dashboard</MudLink>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Nav.NavigateTo("authentication/login", forceLoad: false);
+    }
+}

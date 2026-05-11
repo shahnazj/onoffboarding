@@ -1,0 +1,105 @@
+@page "/resources"
+@attribute [Authorize(Roles = "Employee,Manager,Admin")]
+@inject OnboardingApiClient Api
+
+<PageTitle>@(_employeeMode ? "My services" : "Resources")</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">@(_employeeMode ? "My services" : "IT resources")</MudText>
+    <MudLink Href="/" Typo="Typo.body2">← @(_employeeMode ? "Home" : "Dashboard")</MudLink>
+</MudStack>
+
+@if (_errorMessage != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_errorMessage</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (_resources != null)
+{
+    @if (_employeeMode)
+    {
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.subtitle1" Class="mb-3">Your active services</MudText>
+            @if (_resources.Count == 0)
+            {
+                <MudText>You do not have active resource access yet.</MudText>
+            }
+            else
+            {
+                <MudStack Spacing="1">
+                    @foreach (var r in _resources.OrderBy(r => r.DisplayOrder).ThenBy(r => r.Name))
+                    {
+                        <MudLink Href="@($"/resources/service/{r.Id}")" Typo="Typo.body1">@r.Name</MudLink>
+                    }
+                </MudStack>
+            }
+        </MudPaper>
+    }
+    else
+    {
+        <MudTable Items="_resources" Hover="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Name</MudTh>
+                <MudTh>Category</MudTh>
+                <MudTh>Order</MudTh>
+                <MudTh>Admin setup</MudTh>
+                <MudTh>Active</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Name">@context.Name</MudTd>
+                <MudTd DataLabel="Category">@(context.Category ?? "—")</MudTd>
+                <MudTd DataLabel="Order">@context.DisplayOrder</MudTd>
+                <MudTd DataLabel="Admin setup">@(context.RequiresAdminSetup ? "Yes" : "No")</MudTd>
+                <MudTd DataLabel="Active">@(context.IsActive ? "Yes" : "No")</MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>No resources yet.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    }
+}
+
+@code {
+    private List<ResourceResponse>? _resources;
+    private bool _employeeMode;
+    private bool _loading = true;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var me = await Api.GetCurrentUserAsync();
+            _employeeMode = me != null && LooksLikeEmployeeOnly(me);
+
+            var list = _employeeMode
+                ? await Api.GetMyResourcesAsync()
+                : await Api.GetResourcesAsync();
+            _resources = list ?? new List<ResourceResponse>();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = (_employeeMode
+                ? "Could not load your services. "
+                : "Could not load resources. ") + "Is the API running? (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static bool LooksLikeEmployeeOnly(UserResponse user)
+    {
+        var parts = user.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var isEmployee = parts.Any(p => p.Equals("Employee", StringComparison.OrdinalIgnoreCase));
+        var isManagerOrAdmin = parts.Any(p =>
+            p.Equals("Manager", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+        return isEmployee && !isManagerOrAdmin;
+    }
+}

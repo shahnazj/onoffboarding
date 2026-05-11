@@ -1,0 +1,131 @@
+@page "/users/{Id:int}/edit"
+@attribute [Authorize(Roles = "Admin")]
+@inject OnboardingApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Edit user</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">Edit user (app fields)</MudText>
+    <MudLink Href="/users" Typo="Typo.body2">← Users</MudLink>
+</MudStack>
+
+<MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
+    Email and Entra roles sync from Microsoft Entra when the user signs in. First name, last name, job title, mobile, personal ID, department, and active flag are saved in this app (editable below).
+</MudText>
+
+@if (_errorMessage != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_errorMessage</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (_user != null)
+{
+    <MudPaper Class="pa-4" Elevation="2" Style="max-width: 36rem;">
+        <MudStack Spacing="3">
+            <MudText><strong>Email (synced from Entra):</strong> @_user.Email</MudText>
+            <MudText><strong>Entra roles (synced on login):</strong> @(string.IsNullOrWhiteSpace(_user.Role) ? "—" : _user.Role)</MudText>
+
+            <MudTextField @bind-Value="_firstName" Label="First name" Variant="Variant.Outlined" Required="true" />
+            <MudTextField @bind-Value="_lastName" Label="Last name" Variant="Variant.Outlined" Required="true" />
+            <MudTextField @bind-Value="_department" Label="Department" Variant="Variant.Outlined" />
+            <MudTextField @bind-Value="_jobTitle" Label="Job title" Variant="Variant.Outlined" />
+            <MudTextField @bind-Value="_mobilePhone" Label="Mobile phone" Variant="Variant.Outlined" InputType="InputType.Telephone" />
+            <MudTextField @bind-Value="_personalIdNumber" Label="Personal ID number" Variant="Variant.Outlined" HelperText="Optional — national ID or internal reference." />
+            <MudSwitch @bind-Value="_isActive" Color="Color.Primary" Label="Active in this app" />
+
+            <MudStack Row="true" Spacing="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_saving">Save</MudButton>
+                <MudButton Variant="Variant.Text" Href="/users">Cancel</MudButton>
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private UserResponse? _user;
+    private string _firstName = "";
+    private string _lastName = "";
+    private string? _department;
+    private string? _jobTitle;
+    private string? _mobilePhone;
+    private string? _personalIdNumber;
+    private bool _isActive = true;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _errorMessage = null;
+        try
+        {
+            _user = await Api.GetUserByIdAsync(Id);
+            if (_user == null)
+            {
+                _errorMessage = "User not found.";
+                return;
+            }
+
+            _firstName = _user.FirstName;
+            _lastName = _user.LastName;
+            _department = _user.Department;
+            _jobTitle = _user.JobTitle;
+            _mobilePhone = _user.MobilePhone;
+            _personalIdNumber = _user.PersonalIdNumber;
+            _isActive = _user.IsActive;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Could not load user. (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_user == null || _saving)
+            return;
+
+        _saving = true;
+        _errorMessage = null;
+        try
+        {
+            var ok = await Api.UpdateUserAdminFieldsAsync(Id, new AdminUpdateUserRequest
+            {
+                FirstName = _firstName.Trim(),
+                LastName = _lastName.Trim(),
+                Department = string.IsNullOrWhiteSpace(_department) ? null : _department,
+                IsActive = _isActive,
+                JobTitle = string.IsNullOrWhiteSpace(_jobTitle) ? null : _jobTitle,
+                MobilePhone = string.IsNullOrWhiteSpace(_mobilePhone) ? null : _mobilePhone,
+                PersonalIdNumber = string.IsNullOrWhiteSpace(_personalIdNumber) ? null : _personalIdNumber
+            });
+            if (!ok)
+            {
+                _errorMessage = "Save failed (check you are signed in as Admin).";
+                return;
+            }
+
+            Nav.NavigateTo("/users");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

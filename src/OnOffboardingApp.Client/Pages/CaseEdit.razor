@@ -1,0 +1,206 @@
+@page "/cases/{Id:int}/edit"
+@attribute [Authorize(Roles = "Manager")]
+@inject OnboardingApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Edit case</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">Edit case #@Id</MudText>
+    <MudLink Href="@($"/cases/{Id}")" Typo="Typo.body2">← Back to case</MudLink>
+</MudStack>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_model != null)
+{
+    <EditForm Model="_model" OnValidSubmit="SaveAsync">
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudSelect T="CaseType" @bind-Value="_model.CaseType" Label="Case type" Variant="Variant.Outlined" Required="true">
+                    <MudSelectItem Value="@CaseType.Onboarding">Onboarding</MudSelectItem>
+                    <MudSelectItem Value="@CaseType.Offboarding">Offboarding</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudSelect T="CaseStatus" @bind-Value="_model.Status" Label="Status" Variant="Variant.Outlined" Required="true">
+                    <MudSelectItem Value="@CaseStatus.Pending">Pending</MudSelectItem>
+                    <MudSelectItem Value="@CaseStatus.InProgress">In progress</MudSelectItem>
+                    <MudSelectItem Value="@CaseStatus.Completed">Completed</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudSelect T="Company" @bind-Value="_model.EmployeeCompany" Label="Company" Variant="Variant.Outlined" Required="true">
+                    <MudSelectItem Value="@Company.Financia">Financia</MudSelectItem>
+                    <MudSelectItem Value="@Company.Agerapay">Agerapay</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.Department" Label="Department" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.EmployeeFirstName" Label="Employee first name" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.EmployeeLastName" Label="Employee last name" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.EmployeePersonalIdNumber" Label="Personal ID number" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.EmployeeEmail" Label="Employee email" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.EmployeeMobileNumber" Label="Mobile (optional)" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_model.EmployeeJobTitle" Label="Job title" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <label class="form-label">Case start date</label>
+                <InputDate TValue="DateTime" @bind-Value="_model.StartDate" class="form-control" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <label class="form-label">Employment start (optional)</label>
+                <InputDate TValue="DateTime?" @bind-Value="_model.EmploymentStartDate" class="form-control" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <label class="form-label">Employment end (optional)</label>
+                <InputDate TValue="DateTime?" @bind-Value="_model.EmploymentEndDate" class="form-control" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudNumericField T="int?" @bind-Value="_model.LastModifiedByAdminId" Label="Last modified by admin id (optional)" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudSelect T="int" Value="_assignedCaseAdminId" ValueChanged="OnAssignedCaseAdminChanged" Label="Case admin" Variant="Variant.Outlined"
+                           Disabled="_caseAdmins.Count == 0">
+                    <MudSelectItem Value="0">— None —</MudSelectItem>
+                    @foreach (var a in _caseAdmins)
+                    {
+                        <MudSelectItem Value="@a.Id">@a.FirstName @a.LastName — @a.Email</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_model.AdminNotes" Label="Admin notes (optional)" Variant="Variant.Outlined" Lines="3" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving">
+                    @if (_saving)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                    }
+                    Save
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private UpdateCaseRequest? _model;
+    private List<UserResponse> _caseAdmins = new();
+    private int _assignedCaseAdminId;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+        _model = null;
+
+        try
+        {
+            var c = await Api.GetCaseByIdAsync(Id);
+            if (c == null)
+            {
+                _error = "Case not found.";
+                return;
+            }
+
+            _caseAdmins = await Api.GetCaseAdminOptionsAsync() ?? new List<UserResponse>();
+            _assignedCaseAdminId = c.AssignedCaseAdminId ?? 0;
+
+            _model = new UpdateCaseRequest
+            {
+                CaseType = c.CaseType,
+                Status = c.Status,
+                EmployeeFirstName = c.EmployeeFirstName,
+                EmployeeLastName = c.EmployeeLastName,
+                EmployeePersonalIdNumber = c.EmployeePersonalIdNumber,
+                EmployeeEmail = c.EmployeeEmail,
+                EmployeeMobileNumber = c.EmployeeMobileNumber,
+                Department = c.Department,
+                EmployeeCompany = c.EmployeeCompany,
+                EmployeeJobTitle = c.EmployeeJobTitle,
+                EmploymentStartDate = c.EmploymentStartDate,
+                EmploymentEndDate = c.EmploymentEndDate,
+                StartDate = c.StartDate,
+                AdminNotes = c.AdminNotes,
+                AssignedCaseAdminId = c.AssignedCaseAdminId,
+                LastModifiedByAdminId = null
+            };
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnAssignedCaseAdminChanged(int id)
+    {
+        _assignedCaseAdminId = id;
+        if (_model != null)
+            _model.AssignedCaseAdminId = id > 0 ? id : null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_model == null)
+        {
+            return;
+        }
+
+        _model.AssignedCaseAdminId = _assignedCaseAdminId > 0 ? _assignedCaseAdminId : null;
+
+        _error = null;
+        _saving = true;
+        try
+        {
+            var ok = await Api.UpdateCaseAsync(Id, _model);
+            if (ok)
+            {
+                Nav.NavigateTo($"/cases/{Id}");
+            }
+            else
+            {
+                _error = "Update failed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

@@ -1,0 +1,460 @@
+@page "/cases/{Id:int}"
+@attribute [Authorize(Roles = "Employee,Manager,Admin")]
+@inject OnboardingApiClient Api
+@inject NavigationManager Nav
+@inject IDialogService DialogService
+
+<PageTitle>Case #@Id</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">Case #@Id</MudText>
+    <MudStack Row="true" Spacing="2">
+        <AuthorizeView Roles="Manager,Admin">
+            @if (ShowEditCaseButton())
+            {
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => Nav.NavigateTo($"/cases/{Id}/edit"))">Edit case</MudButton>
+            }
+            @if (_canDeleteCase)
+            {
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="ConfirmDeleteCaseAsync" Disabled="_deletingCase">
+                    @if (_deletingCase)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                    }
+                    Delete case
+                </MudButton>
+            }
+        </AuthorizeView>
+        <MudLink Href="/cases" Typo="Typo.body2">← All cases</MudLink>
+    </MudStack>
+</MudStack>
+
+@if (_errorMessage != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_errorMessage</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (_case != null)
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudText Typo="Typo.subtitle1" Class="mb-2">Employee</MudText>
+        <MudText Class="mb-4">@_case.EmployeeFirstName @_case.EmployeeLastName — @_case.EmployeeEmail</MudText>
+
+        <MudText Typo="Typo.subtitle1" Class="mb-2">Case</MudText>
+        <MudText>Type: @_case.CaseType · Status: @_case.Status</MudText>
+        @if (!string.IsNullOrWhiteSpace(_case.AssignedCaseAdminName))
+        {
+            <MudText>Case admin: @_case.AssignedCaseAdminName</MudText>
+        }
+        else if (_case.AssignedCaseAdminId.HasValue)
+        {
+            <MudText>Case admin: #@_case.AssignedCaseAdminId</MudText>
+        }
+        <MudText>Department: @_case.Department · Company: @_case.EmployeeCompany</MudText>
+            <MudText Class="mb-4">Resources: @_case.CompletedResourcesCount / @_case.TotalResourcesCount finished</MudText>
+
+        @if (!ShowAdminHandoffPanel() && !string.IsNullOrWhiteSpace(_case.AdminNotes))
+        {
+            <MudText Typo="Typo.subtitle1" Class="mb-2">Admin notes</MudText>
+            <MudText Class="mb-4">@_case.AdminNotes</MudText>
+        }
+    </MudPaper>
+
+    @if (ShowAdminHandoffPanel())
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="2">
+            <MudText Typo="Typo.subtitle1" Class="mb-2">Case assignment &amp; notes</MudText>
+            <MudText Typo="Typo.caption" Class="mb-3 mud-text-secondary">
+                Reassign this case to another admin or update notes. Other case fields are managed by the assigned manager.
+            </MudText>
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="int" Value="_assignedCaseAdminHandoff" ValueChanged="OnAssignedCaseAdminHandoffChanged" Label="Case admin" Variant="Variant.Outlined"
+                               Disabled="_caseAdmins.Count == 0">
+                        <MudSelectItem Value="0">— None —</MudSelectItem>
+                        @foreach (var a in _caseAdmins)
+                        {
+                            <MudSelectItem Value="@a.Id">@a.FirstName @a.LastName — @a.Email</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_adminNotesHandoff" Label="Admin notes" Variant="Variant.Outlined" Lines="3" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAdminHandoffAsync" Disabled="_savingHandoff">
+                        @if (_savingHandoff)
+                        {
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                        }
+                        Save
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    }
+
+    <MudText Typo="Typo.h6" Class="mb-2">Checklist (case resources)</MudText>
+
+    @if (_resourcesError != null)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2">@_resourcesError</MudAlert>
+    }
+
+    @if (_loadingResources)
+    {
+        <MudProgressLinear Indeterminate="true" Class="mb-4" />
+    }
+    else if (_caseResources != null)
+    {
+        <MudTable Items="_caseResources" Hover="true" Dense="true" Class="mb-4" RowClassFunc="ResourceRowClass">
+            <HeaderContent>
+                <MudTh>Resource</MudTh>
+                <MudTh>Status</MudTh>
+                <MudTh>Notes</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate Context="cr">
+                <MudTd DataLabel="Resource">@cr.ResourceName</MudTd>
+                <MudTd DataLabel="Status">@FormatResourceStatus(cr.Status)</MudTd>
+                <MudTd DataLabel="Notes">@(cr.Notes ?? "—")</MudTd>
+                <MudTd>
+                    <AuthorizeView Roles="Admin">
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => OpenEdit(cr))" Disabled="IsTerminalCaseResource(cr)">Edit</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => DeleteResourceAsync(cr.Id))" Disabled="IsTerminalCaseResource(cr)">Remove</MudButton>
+                    </AuthorizeView>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>No resources on this case yet.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+
+        <AuthorizeView Roles="Admin">
+        @if (_editing != null && !IsTerminalCaseResource(_editing))
+        {
+            <MudPaper Class="pa-4 mb-4" Elevation="2">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">Edit: @_editing.ResourceName</MudText>
+                <MudText Typo="Typo.caption" Class="mb-3 mud-text-secondary">
+                    @if (_case?.CaseType == CaseType.Offboarding)
+                    {
+                        <text><strong>Pending</strong> = not started. <strong>In progress</strong> = claimed / active.
+                        <strong>Revoked</strong> = access was removed. <strong>Can't be revoked</strong> = closed without revoking.</text>
+                    }
+                    else
+                    {
+                        <text><strong>Pending</strong> = not started. <strong>In progress</strong> = claimed / active.
+                        <strong>Granted</strong> = access was provisioned. <strong>Can't be granted</strong> = closed without granting.</text>
+                    }
+                    Assignee and completed-by fill from your login when empty.
+                </MudText>
+                <MudGrid>
+                    <MudItem xs="12" md="6">
+                        <MudSelect T="CaseResourceStatus" @bind-Value="_editRequest.Status" Label="Status" Variant="Variant.Outlined">
+                            <MudSelectItem Value="@CaseResourceStatus.Pending">Pending</MudSelectItem>
+                            <MudSelectItem Value="@CaseResourceStatus.InProgress">In progress</MudSelectItem>
+                            @if (_case?.CaseType == CaseType.Offboarding)
+                            {
+                                <MudSelectItem Value="@CaseResourceStatus.Revoked">Revoked</MudSelectItem>
+                                <MudSelectItem Value="@CaseResourceStatus.CantBeRevoked">Can't be revoked</MudSelectItem>
+                            }
+                            else
+                            {
+                                <MudSelectItem Value="@CaseResourceStatus.Granted">Granted</MudSelectItem>
+                                <MudSelectItem Value="@CaseResourceStatus.CantBeGranted">Can't be granted</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Assigned: @_editing.AssignedToAdminId?.ToString() ?? "—" · Completed by: @_editing.CompletedByAdminId?.ToString() ?? "—"</MudText>
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_editNotes" Label="Notes" Variant="Variant.Outlined" Lines="2" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveEditAsync" Class="mr-2">Save</MudButton>
+                        <MudButton Variant="Variant.Text" OnClick="@(() => _editing = null)">Cancel</MudButton>
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+        }
+        </AuthorizeView>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private CaseResponse? _case;
+    private List<CaseResourceResponse>? _caseResources;
+
+    private CaseResourceResponse? _editing;
+    private UpdateCaseResourceRequest _editRequest = new();
+    private string _editNotes = "";
+
+    private bool _loading = true;
+    private bool _loadingResources;
+    private bool _deletingCase;
+    private bool _canDeleteCase;
+    private UserResponse? _me;
+    private string? _errorMessage;
+    private string? _resourcesError;
+
+    private List<UserResponse> _caseAdmins = new();
+    private int _assignedCaseAdminHandoff;
+    private string _adminNotesHandoff = "";
+    private bool _savingHandoff;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadCaseAsync();
+    }
+
+    private async Task LoadCaseAsync()
+    {
+        _loading = true;
+        _errorMessage = null;
+        _case = null;
+
+        try
+        {
+            _me = await Api.GetCurrentUserAsync();
+            _case = await Api.GetCaseByIdAsync(Id);
+            if (_case == null)
+            {
+                _errorMessage = "Case not found, or you do not have access to view it.";
+                return;
+            }
+
+            _canDeleteCase = ComputeCanDeleteCase();
+            if (ShowAdminHandoffPanel())
+            {
+                _caseAdmins = await Api.GetCaseAdminOptionsAsync() ?? new List<UserResponse>();
+                _assignedCaseAdminHandoff = _case.AssignedCaseAdminId ?? 0;
+                _adminNotesHandoff = _case.AdminNotes ?? "";
+            }
+
+            await LoadResourcesSectionAsync();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Could not load case. Is the API running? (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadResourcesSectionAsync()
+    {
+        _loadingResources = true;
+        _resourcesError = null;
+        _caseResources = null;
+        _editing = null;
+
+        try
+        {
+            var list = await Api.GetCaseResourcesByCaseAsync(Id);
+            _caseResources = list ?? new List<CaseResourceResponse>();
+        }
+        catch (Exception ex)
+        {
+            _resourcesError = "Could not load case resources: " + ex.Message;
+            _caseResources = new List<CaseResourceResponse>();
+        }
+        finally
+        {
+            _loadingResources = false;
+        }
+    }
+
+    private void OpenEdit(CaseResourceResponse row)
+    {
+        if (IsTerminalCaseResource(row))
+            return;
+
+        _editing = row;
+        _editRequest = new UpdateCaseResourceRequest
+        {
+            Status = row.Status,
+            AssignedToAdminId = row.AssignedToAdminId,
+            CompletedByAdminId = row.CompletedByAdminId
+        };
+        if (row.Status is CaseResourceStatus.Pending or CaseResourceStatus.InProgress)
+            _editRequest.CompletedByAdminId = null;
+        _editNotes = row.Notes ?? "";
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editing == null)
+        {
+            return;
+        }
+
+        _editRequest.Notes = string.IsNullOrWhiteSpace(_editNotes) ? null : _editNotes;
+
+        var ok = await Api.UpdateCaseResourceAsync(_editing.Id, _editRequest);
+        if (ok)
+        {
+            _editing = null;
+            await LoadCaseAsync();
+        }
+    }
+
+    private async Task DeleteResourceAsync(int caseResourceId)
+    {
+        var ok = await Api.DeleteCaseResourceAsync(caseResourceId);
+        if (ok)
+        {
+            await LoadCaseAsync();
+        }
+    }
+
+    private bool IsTerminalCaseResource(CaseResourceResponse cr) =>
+        IsTerminalResourceStatus(cr.Status, _case?.CaseType);
+
+    private static bool IsTerminalResourceStatus(CaseResourceStatus s, CaseType? caseType)
+    {
+        if (caseType == CaseType.Offboarding)
+            return s is CaseResourceStatus.Revoked or CaseResourceStatus.CantBeRevoked;
+        return s is CaseResourceStatus.Granted or CaseResourceStatus.CantBeGranted;
+    }
+
+    private string ResourceRowClass(CaseResourceResponse cr, int _) =>
+        IsTerminalCaseResource(cr) ? "case-resource-row-terminal" : string.Empty;
+
+    private static string FormatResourceStatus(CaseResourceStatus s) => s switch
+    {
+        CaseResourceStatus.Pending => "Pending",
+        CaseResourceStatus.InProgress => "In progress",
+        CaseResourceStatus.Granted => "Granted",
+        CaseResourceStatus.CantBeGranted => "Can't be granted",
+        CaseResourceStatus.Revoked => "Revoked",
+        CaseResourceStatus.CantBeRevoked => "Can't be revoked",
+        _ => s.ToString()
+    };
+
+    private bool ShowEditCaseButton() => _me != null && LooksLikeManager(_me);
+
+    private bool ShowAdminHandoffPanel() =>
+        _me != null && LooksLikeAdmin(_me) && !LooksLikeManager(_me);
+
+    private void OnAssignedCaseAdminHandoffChanged(int id)
+    {
+        _assignedCaseAdminHandoff = id;
+    }
+
+    private async Task SaveAdminHandoffAsync()
+    {
+        if (_case == null)
+            return;
+
+        _savingHandoff = true;
+        _errorMessage = null;
+        try
+        {
+            var req = FullUpdateCaseRequestFromSnapshot(
+                _case,
+                string.IsNullOrWhiteSpace(_adminNotesHandoff) ? null : _adminNotesHandoff,
+                _assignedCaseAdminHandoff > 0 ? _assignedCaseAdminHandoff : null);
+
+            var ok = await Api.UpdateCaseAsync(Id, req);
+            if (ok)
+                await LoadCaseAsync();
+            else
+                _errorMessage = "Could not save assignment or notes.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _savingHandoff = false;
+        }
+    }
+
+    private static UpdateCaseRequest FullUpdateCaseRequestFromSnapshot(
+        CaseResponse c,
+        string? adminNotes,
+        int? assignedCaseAdminId)
+    {
+        return new UpdateCaseRequest
+        {
+            CaseType = c.CaseType,
+            Status = c.Status,
+            EmployeeFirstName = c.EmployeeFirstName,
+            EmployeeLastName = c.EmployeeLastName,
+            EmployeePersonalIdNumber = c.EmployeePersonalIdNumber,
+            EmployeeEmail = c.EmployeeEmail,
+            EmployeeMobileNumber = c.EmployeeMobileNumber,
+            Department = c.Department,
+            EmployeeCompany = c.EmployeeCompany,
+            EmployeeJobTitle = c.EmployeeJobTitle,
+            EmploymentStartDate = c.EmploymentStartDate,
+            EmploymentEndDate = c.EmploymentEndDate,
+            StartDate = c.StartDate,
+            AdminNotes = adminNotes,
+            AssignedCaseAdminId = assignedCaseAdminId,
+            LastModifiedByAdminId = null
+        };
+    }
+
+    private bool ComputeCanDeleteCase()
+    {
+        if (_case == null || _me == null)
+            return false;
+        if (LooksLikeAdmin(_me) && !LooksLikeManager(_me))
+            return _case.AssignedCaseAdminId == _me.Id;
+        if (LooksLikeAdmin(_me))
+            return true;
+        if (LooksLikeManager(_me))
+            return _case.CreatedByManagerId == _me.Id;
+        return false;
+    }
+
+    private static bool LooksLikeAdmin(UserResponse u)
+    {
+        var parts = u.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Any(p => p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LooksLikeManager(UserResponse u)
+    {
+        var parts = u.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Any(p => p.Equals("Manager", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task ConfirmDeleteCaseAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBox(
+            "Delete this case?",
+            "This permanently removes the case and its checklist. You cannot undo this.",
+            yesText: "Delete",
+            cancelText: "Cancel");
+        if (confirmed != true)
+            return;
+
+        _deletingCase = true;
+        _errorMessage = null;
+        try
+        {
+            var (ok, err) = await Api.DeleteCaseAsync(Id);
+            if (ok)
+                Nav.NavigateTo("/cases");
+            else
+                _errorMessage = err ?? "Could not delete case.";
+        }
+        finally
+        {
+            _deletingCase = false;
+        }
+    }
+}

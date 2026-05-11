@@ -1,0 +1,201 @@
+@page "/"
+@attribute [Authorize(Roles = "Employee,Manager,Admin")]
+@inject OnboardingApiClient Api
+
+<PageTitle>@(_employeeHome ? "Home" : "Dashboard")</PageTitle>
+
+@if (_employeeHome && _me != null)
+{
+    <MudText Typo="Typo.h4" Class="mb-1">Welcome, @_me.FirstName</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">Your cases and active services</MudText>
+}
+else
+{
+    <MudText Typo="Typo.h4" Class="mb-4">Dashboard</MudText>
+}
+
+@if (_errorMessage != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_errorMessage</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+}
+else if (_employeeHome)
+{
+    <MudGrid>
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1">My cases</MudText>
+                    <MudLink Href="/cases" Typo="Typo.body2">View all →</MudLink>
+                </MudStack>
+                @if (_cases == null || _cases.Count == 0)
+                {
+                    <MudText>You have no cases yet.</MudText>
+                }
+                else
+                {
+                    <MudTable Items="_cases" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
+                        <HeaderContent>
+                            <MudTh>Type</MudTh>
+                            <MudTh>Status</MudTh>
+                            <MudTh>Resources</MudTh>
+                            <MudTh></MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Type">@context.CaseType</MudTd>
+                            <MudTd DataLabel="Status">@context.Status</MudTd>
+                            <MudTd DataLabel="Resources">@context.CompletedResourcesCount / @context.TotalResourcesCount</MudTd>
+                            <MudTd DataLabel="">
+                                <MudLink Href="@($"/cases/{context.Id}")">Open</MudLink>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1">My services</MudText>
+                    <MudLink Href="/resources" Typo="Typo.body2">All →</MudLink>
+                </MudStack>
+                @if (_myResources == null || _myResources.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">No active resource access yet.</MudText>
+                }
+                else
+                {
+                    <MudStack Spacing="1">
+                        @foreach (var r in _myResources.OrderBy(r => r.DisplayOrder).ThenBy(r => r.Name))
+                        {
+                            <MudLink Href="@($"/resources/service/{r.Id}")" Typo="Typo.body2">@r.Name</MudLink>
+                        }
+                    </MudStack>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+else if (_dashboard != null)
+{
+    <MudGrid>
+        <MudItem xs="12" sm="6" md="4">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Total cases</MudText>
+                <MudText Typo="Typo.h5">@_dashboard.TotalCases</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="4">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Pending</MudText>
+                <MudText Typo="Typo.h5">@_dashboard.PendingCases</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="4">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">In progress</MudText>
+                <MudText Typo="Typo.h5">@_dashboard.InProgressCases</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="4">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Completed cases</MudText>
+                <MudText Typo="Typo.h5">@_dashboard.CompletedCases</MudText>
+            </MudPaper>
+        </MudItem>
+        @if (_dashboard.TotalUsers.HasValue && _dashboard.ActiveUsers.HasValue)
+        {
+            <MudItem xs="12" sm="6" md="4">
+                <MudPaper Class="pa-4" Elevation="2">
+                    <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Users (active)</MudText>
+                    <MudText Typo="Typo.h5">@_dashboard.ActiveUsers / @_dashboard.TotalUsers</MudText>
+                </MudPaper>
+            </MudItem>
+        }
+        <MudItem xs="12" sm="6" md="4">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Resources</MudText>
+                <MudText Typo="Typo.h5">@_dashboard.TotalResources</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <MudStack Row="true" Class="mt-4" Wrap="Wrap.Wrap" Spacing="2">
+        <MudLink Href="/cases" Typo="Typo.body1">Cases →</MudLink>
+        <AuthorizeView Roles="Manager,Admin">
+            @if (_me != null && LooksLikeManagerPortalOnly(_me))
+            {
+                <MudLink Href="/users" Typo="Typo.body1">Employees →</MudLink>
+            }
+            else
+            {
+                <MudLink Href="/users" Typo="Typo.body1">Users →</MudLink>
+            }
+        </AuthorizeView>
+        <MudLink Href="/resources" Typo="Typo.body1">Resources →</MudLink>
+    </MudStack>
+}
+
+@code {
+    private DashboardResponse? _dashboard;
+    private UserResponse? _me;
+    private List<CaseResponse>? _cases;
+    private List<ResourceResponse>? _myResources;
+    private bool _employeeHome;
+    private bool _loading = true;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _me = await Api.GetCurrentUserAsync();
+            _employeeHome = _me != null && LooksLikeEmployeeOnly(_me);
+
+            if (_employeeHome)
+            {
+                var casesTask = Api.GetCasesAsync();
+                var resTask = Api.GetMyResourcesAsync();
+                await Task.WhenAll(casesTask, resTask);
+                _cases = await casesTask ?? new List<CaseResponse>();
+                _myResources = await resTask ?? new List<ResourceResponse>();
+            }
+            else
+            {
+                _dashboard = await Api.GetDashboardAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = _employeeHome
+                ? "Could not load your workspace. Is the API running? (" + ex.Message + ")"
+                : "Could not load dashboard. Is the API running? (" + ex.Message + ")";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static bool LooksLikeEmployeeOnly(UserResponse user)
+    {
+        var parts = user.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var isEmployee = parts.Any(p => p.Equals("Employee", StringComparison.OrdinalIgnoreCase));
+        var isManagerOrAdmin = parts.Any(p =>
+            p.Equals("Manager", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+        return isEmployee && !isManagerOrAdmin;
+    }
+
+    private static bool LooksLikeManagerPortalOnly(UserResponse user)
+    {
+        var parts = user.Role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var isManager = parts.Any(p => p.Equals("Manager", StringComparison.OrdinalIgnoreCase));
+        var isAdmin = parts.Any(p => p.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+        return isManager && !isAdmin;
+    }
+}

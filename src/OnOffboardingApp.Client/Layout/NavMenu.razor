@@ -1,0 +1,153 @@
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">On / Off Ops</a>
+        <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+    </div>
+</div>
+
+@using System.Security.Claims
+@inject NavigationManager Navigation
+
+<div class="@NavMenuCssClass nav-scrollable" @onclick="ToggleNavMenu">
+    <nav class="nav flex-column">
+        <AuthorizeView Context="authContext">
+            <Authorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                        <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> @(IsEmployeePortalOnly(authContext.User) ? "Home" : "Dashboard")
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="cases">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> @(IsEmployeePortalOnly(authContext.User) ? "My cases" : "Cases")
+                    </NavLink>
+                </div>
+            </Authorized>
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                        <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="cases">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Cases
+                    </NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+        <AuthorizeView Roles="Admin">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="work-queue">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Work queue
+                </NavLink>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Roles="Manager,Admin" Context="mgrNavCtx">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="users">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> @(IsManagerPortalOnly(mgrNavCtx.User) ? "Employees" : "Users")
+                </NavLink>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Context="resourcesNavCtx">
+            <Authorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="resources">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span>
+                        @(IsEmployeePortalOnly(resourcesNavCtx.User) ? "My services" : "Resources")
+                    </NavLink>
+                </div>
+            </Authorized>
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="resources">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Resources
+                    </NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+
+        <div class="nav-item px-3 border-top mt-3 pt-3">
+            <AuthorizeView>
+                <Authorized>
+                    <div class="text-white-50 small px-3 mb-2">@GetUserLabel(context)</div>
+                    <div class="nav-item px-0">
+                        <button type="button" class="nav-link btn btn-link text-start text-decoration-none w-100 border-0 bg-transparent p-0 px-3" @onclick="BeginLogout">
+                            Logout
+                        </button>
+                    </div>
+                </Authorized>
+                <NotAuthorized>
+                    <div class="nav-item px-0">
+                        <NavLink class="nav-link" href="authentication/login">Login</NavLink>
+                    </div>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </nav>
+</div>
+
+@code {
+    private bool collapseNavMenu = true;
+
+    private string? NavMenuCssClass => collapseNavMenu ? "collapse" : null;
+
+    private static bool IsInAppRole(ClaimsPrincipal user, string role)
+    {
+        if (user.IsInRole(role))
+            return true;
+        foreach (var c in user.Claims)
+        {
+            if (!IsRoleClaimType(c.Type))
+                continue;
+            if (string.Equals(c.Value, role, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Employee role without Manager or Admin (portal-only).</summary>
+    private static bool IsEmployeePortalOnly(ClaimsPrincipal user) =>
+        IsInAppRole(user, "Employee")
+        && !IsInAppRole(user, "Manager")
+        && !IsInAppRole(user, "Admin");
+
+    /// <summary>Manager without Admin — scoped roster and cases.</summary>
+    private static bool IsManagerPortalOnly(ClaimsPrincipal user) =>
+        IsInAppRole(user, "Manager") && !IsInAppRole(user, "Admin");
+
+    private static bool IsRoleClaimType(string type)
+    {
+        if (string.Equals(type, "roles", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.Equals(type, ClaimTypes.Role, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (type.EndsWith("/role", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private static string GetUserLabel(AuthenticationState context)
+    {
+        var user = context.User;
+        var name = user.FindFirst("name")?.Value
+            ?? user.FindFirst("preferred_username")?.Value
+            ?? user.Identity?.Name;
+        return string.IsNullOrEmpty(name) ? "Signed in" : name;
+    }
+
+    private void ToggleNavMenu()
+    {
+        collapseNavMenu = !collapseNavMenu;
+    }
+
+    private void BeginLogout()
+    {
+        // Required by MSAL + RemoteAuthenticationService: plain href/NavLink skips history state and fails with
+        // "The logout was not initiated from within the page."
+        Navigation.NavigateToLogout("authentication/logout");
+    }
+}

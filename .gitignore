@@ -1,0 +1,76 @@
+## Build
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+*.log
+
+## Publish / deploy artifacts (local zips and publish folders)
+artifacts/
+**/publish/
+*.zip
+*.publishproj.user
+
+## .NET / MSBuild
+*.user
+*.userosscache
+*.suo
+*.cache
+*.dll.refresh
+project.lock.json
+project.fragment.lock.json
+
+## NuGet
+*.nupkg
+*.snupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+
+## Test results & coverage
+[Tt]est[Rr]esult*/
+*.trx
+*.coverage
+*.coveragexml
+coverage*/
+.coverage
+.nyc_output/
+
+## Visual Studio
+.vs/
+*.rsuser
+*.sln.docstates
+
+## JetBrains Rider
+.idea/
+*.sln.iml
+
+## VS Code (optional — uncomment if you do not want to share workspace settings)
+# .vscode/
+
+## macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+## Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+## Azure / local tooling
+*.publishsettings
+*.azurePubxml
+*.pubxml.user
+
+## User secrets & local overrides (never commit real secrets)
+**/appsettings.*.local.json
+**/secrets.json
+
+## Blazor / static web assets cache (regenerated)
+**/*.staticwebassets.endpoints.json
+
+## Misc
+*.tmp
+*.temp
+*.swp
+*~

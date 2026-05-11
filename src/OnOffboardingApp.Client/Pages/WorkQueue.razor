@@ -1,0 +1,84 @@
+@page "/work-queue"
+@attribute [Authorize(Roles = "Admin")]
+@inject OnboardingApiClient Api
+
+<PageTitle>Work queue</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">Unclaimed checklist items</MudText>
+    <MudStack Row="true" Spacing="2">
+        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="LoadAsync">Refresh</MudButton>
+        <MudLink Href="/cases" Typo="Typo.body2">← All cases</MudLink>
+    </MudStack>
+</MudStack>
+
+<MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
+    Pending rows with no assignee. Open the case to claim (set status to <strong>In progress</strong>) or complete.
+</MudText>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_items != null)
+{
+    <MudTable Items="_items" Hover="true" Breakpoint="Breakpoint.Sm" Dense="true">
+        <HeaderContent>
+            <MudTh>Case</MudTh>
+            <MudTh>Type</MudTh>
+            <MudTh>Employee</MudTh>
+            <MudTh>Resource</MudTh>
+            <MudTh>Queued</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Case">#@context.CaseId</MudTd>
+            <MudTd DataLabel="Type">@context.CaseType</MudTd>
+            <MudTd DataLabel="Employee">@context.EmployeeDisplayName</MudTd>
+            <MudTd DataLabel="Resource">@context.ResourceName</MudTd>
+            <MudTd DataLabel="Queued">@context.CaseResourceCreatedAt.ToLocalTime().ToString("g")</MudTd>
+            <MudTd DataLabel="Open">
+                <MudLink Href="@($"/cases/{context.CaseId}")">Open case</MudLink>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Nothing in the queue.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+
+@code {
+    private List<PendingQueueItemResponse>? _items;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var list = await Api.GetPendingQueueAsync();
+            _items = list ?? new List<PendingQueueItemResponse>();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _items = new List<PendingQueueItemResponse>();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}
